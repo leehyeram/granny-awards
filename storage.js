@@ -39,8 +39,7 @@ window.GrannyStore = (function () {
 
   function isEditionLocked(ed) {
     if (!ed) return true;
-    const currentYear = new Date().getFullYear();
-    return ed.status === 'archived' || Number(ed.year) < currentYear;
+    return ed.status === 'archived';
   }
 
   function isEditionRevealed(ed) {
@@ -425,13 +424,21 @@ window.GrannyStore = (function () {
 
   async function saveEntry(entry) {
     const targetEd = state.editions.find((e) => e.id === entry.editionId);
-    if (isEditionLocked(targetEd)) {
-      throw new Error('마감된 과거 회차는 수정하거나 후보를 추가할 수 없습니다.');
+    const exists = state.entries.find((e) => e.id === entry.id);
+    if (isEditionLocked(targetEd) && !exists) {
+      throw new Error('마감된 과거 회차에는 새 후보를 추가할 수 없습니다.');
     }
 
-    const exists = state.entries.find((e) => e.id === entry.id);
     const record = exists
-      ? { ...exists, ...entry }
+      ? {
+          ...exists,
+          ...entry,
+          title: (entry.title != null ? entry.title : exists.title).trim(),
+          subtitle: (entry.subtitle != null ? entry.subtitle : exists.subtitle || '').trim(),
+          comment: (entry.comment != null ? entry.comment : exists.comment || '').trim(),
+          imageUrl: (entry.imageUrl != null ? entry.imageUrl : exists.imageUrl || '').trim(),
+          linkUrl: (entry.linkUrl != null ? entry.linkUrl : exists.linkUrl || '').trim(),
+        }
       : {
           id: entry.id || uid('ent'),
           editionId: entry.editionId,
@@ -457,7 +464,8 @@ window.GrannyStore = (function () {
     saveLocal();
     notify();
     if (supabaseClient) {
-      await supabaseClient.from('granny_entries').upsert(entryToRow(record));
+      const { error } = await supabaseClient.from('granny_entries').upsert(entryToRow(record));
+      if (error) throw new Error(error.message || 'Supabase 저장 실패');
     }
     return record;
   }

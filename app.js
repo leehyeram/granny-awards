@@ -853,7 +853,7 @@
       <section class="manage-section">
         <h3 class="manage-title">1. 제${activeEd?.number || 8}회 (${activeEd?.year || 2026}) 공개 & 마감</h3>
         <p class="manage-desc">
-          지정한 어워즈 공개 일시가 되면 비밀 봉인이 자동으로 열립니다. 그 해가 지나거나 마감 버튼을 누르면 과거 아카이브로 영구 잠금됩니다.
+          지정한 어워즈 공개 일시가 되면 비밀 봉인이 자동으로 열립니다. 시상식이 끝난 뒤 마감 버튼을 누르면 과거 아카이브(읽기 전용)로 잠금됩니다.
         </p>
 
         ${
@@ -884,6 +884,11 @@
           <div style="font-size:12.5px;color:var(--gold-champagne);margin-bottom:10px;">
             🔒 현재 회차(${activeEd?.title || ''})는 마감되어 아카이브에 보관되었습니다.
           </div>
+          ${
+            activeEd
+              ? `<button class="btn btn-gold btn-block btn-sm" data-action="reopen-current-edition">🔓 제${activeEd.number}회 후보 제출 다시 열기 (비밀 봉인)</button>`
+              : ''
+          }
         `
         }
 
@@ -983,6 +988,44 @@
       const catDisplay = entry.customCategory
         ? entry.customCategory
         : `${cat?.icon || '🏆'} ${cat?.name || ''}`;
+
+      if (ui.modal.payload.editing) {
+        sheet.innerHTML = `
+          <div class="modal-handle"></div>
+          <div class="modal-header">
+            <h3 class="modal-title">${ed ? `제${ed.number}회 (${ed.year}) 기록 수정` : '기록 수정'}</h3>
+            <button class="icon-close-btn" data-action="close-modal">✕</button>
+          </div>
+          <form id="edit-entry-form" data-entry-id="${H.escapeHtml(entry.id)}" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="field">
+              <label>작품 / 항목 제목 *</label>
+              <input class="input" name="title" value="${H.escapeHtml(entry.title)}" required />
+            </div>
+            <div class="field">
+              <label>부제 / 한 줄 정보 <span class="field-hint">아티스트·감독·플랫폼 등</span></label>
+              <input class="input" name="subtitle" value="${H.escapeHtml(entry.subtitle || '')}" placeholder="예: Netflix · 감독/아티스트명" />
+            </div>
+            <div class="field">
+              <label>보충설명 / 코멘트 <span class="field-hint">수상 이유, 당시 추억 등</span></label>
+              <textarea class="textarea" name="comment" placeholder="보충설명이나 한줄평을 적어주세요">${H.escapeHtml(entry.comment || '')}</textarea>
+            </div>
+            <div class="field">
+              <label>관련 링크 URL <span class="field-hint">선택</span></label>
+              <input class="input" name="linkUrl" type="url" value="${H.escapeHtml(entry.linkUrl || '')}" placeholder="https://..." />
+            </div>
+            <div class="field">
+              <label>대표 이미지 URL <span class="field-hint">선택</span></label>
+              <input class="input" name="imageUrl" type="url" value="${H.escapeHtml(entry.imageUrl || '')}" placeholder="https://..." />
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">
+              <button type="button" class="btn btn-ghost" data-action="cancel-edit-entry" data-entry-id="${H.escapeHtml(entry.id)}">취소</button>
+              <button type="submit" class="btn btn-gold">저장하기</button>
+            </div>
+          </form>
+        `;
+        return;
+      }
+
       sheet.innerHTML = `
         <div class="modal-handle"></div>
         <div class="modal-header">
@@ -1010,12 +1053,18 @@
         }
         ${
           locked
-            ? `<div style="text-align:center;font-size:12px;color:var(--text-muted);padding-top:4px;">🔒 마감된 과거 회차 기록입니다 (읽기 전용)</div>`
+            ? `
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <button class="btn btn-ghost btn-block btn-sm" data-action="start-edit-entry" data-entry-id="${H.escapeHtml(entry.id)}">✏️ 제목 · 보충설명 수정</button>
+            <div style="text-align:center;font-size:11.5px;color:var(--text-muted);">🔒 마감된 회차 (신규 추가·삭제 불가)</div>
+          </div>
+        `
             : `
           <div style="display:flex;flex-direction:column;gap:8px;">
             <button class="btn ${entry.isWinner ? 'btn-ghost' : 'btn-gold'} btn-block btn-sm" data-action="toggle-winner" data-entry-id="${H.escapeHtml(entry.id)}">
               ${entry.isWinner ? '🏆 수상작 선정 해제' : '🏆 올해 이 부문 수상작으로 선정'}
             </button>
+            <button class="btn btn-ghost btn-block btn-sm" data-action="start-edit-entry" data-entry-id="${H.escapeHtml(entry.id)}">✏️ 제목 · 보충설명 수정</button>
             <button class="btn btn-danger btn-block btn-sm" data-action="delete-entry" data-entry-id="${H.escapeHtml(entry.id)}">🗑️ 후보 삭제</button>
           </div>
         `
@@ -1198,6 +1247,24 @@
           }
           break;
 
+        case 'reopen-current-edition':
+          if (!activeEd) return;
+          {
+            const futureReveal =
+              activeEd.revealAt && new Date(activeEd.revealAt).getTime() > Date.now()
+                ? activeEd.revealAt
+                : window.GrannySeed.defaultRevealIso();
+            await Store.saveEdition({
+              ...activeEd,
+              status: 'open',
+              manualReveal: false,
+              revealAt: futureReveal,
+            });
+            H.showToast(`🔓 제${activeEd.number}회 후보 제출을 다시 열고 비밀 봉인했습니다!`);
+            render();
+          }
+          break;
+
         case 'trigger-yt-search': {
           const titleEl = document.getElementById('sub-title');
           if (titleEl) ui.submitTitle = titleEl.value;
@@ -1295,7 +1362,17 @@
           break;
 
         case 'open-entry':
-          ui.modal = { type: 'entry', payload: { entryId: trigger.dataset.entryId } };
+          ui.modal = { type: 'entry', payload: { entryId: trigger.dataset.entryId, editing: false } };
+          render();
+          break;
+
+        case 'start-edit-entry':
+          ui.modal = { type: 'entry', payload: { entryId: trigger.dataset.entryId, editing: true } };
+          render();
+          break;
+
+        case 'cancel-edit-entry':
+          ui.modal = { type: 'entry', payload: { entryId: trigger.dataset.entryId, editing: false } };
           render();
           break;
 
@@ -1516,6 +1593,27 @@
             ? `✨ "${title}" 후보가 게시되었습니다!`
             : `🔒 "${title}" 비밀 봉투에 안전하게 접수되었습니다!`
         );
+        render();
+        return;
+      }
+
+      if (form.id === 'edit-entry-form') {
+        const fd = new FormData(form);
+        const entryId = form.dataset.entryId;
+        const existing = state.entries.find((x) => x.id === entryId);
+        if (!existing) return;
+        const title = (fd.get('title') || '').toString().trim();
+        if (!title) return;
+        await Store.saveEntry({
+          ...existing,
+          title,
+          subtitle: (fd.get('subtitle') || '').toString().trim(),
+          comment: (fd.get('comment') || '').toString().trim(),
+          linkUrl: (fd.get('linkUrl') || '').toString().trim(),
+          imageUrl: (fd.get('imageUrl') || '').toString().trim(),
+        });
+        ui.modal = { type: 'entry', payload: { entryId, editing: false } };
+        H.showToast('✨ 기록을 수정했습니다!');
         render();
         return;
       }
