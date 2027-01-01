@@ -173,10 +173,11 @@
     `;
   }
 
-  // ==================== TOPBAR & 3-TAB BOTTOM NAV ====================
+  // ==================== TOPBAR & BOTTOM NAV ====================
   function renderTopbar(state, syncStatus) {
     const activeEd = getActiveEdition(state);
     const isLive = syncStatus.mode === 'supabase' && syncStatus.connected;
+    const isMember = Store.isMember();
     return `
       <button class="brand-lockup" data-action="nav" data-tab="home">
         <span class="brand-crest">${H.MINI_CREST_SVG}</span>
@@ -186,16 +187,43 @@
         </span>
       </button>
       <div class="topbar-right">
-        <button class="icon-pill-btn ${ui.tab === 'manage' ? 'active' : ''}" data-action="nav" data-tab="manage" aria-label="관리">
-          <span class="sync-dot ${isLive ? 'live' : ''}"></span>
-          <span>⚙️ 관리</span>
-        </button>
+        ${
+          isMember
+            ? `
+          <button class="icon-pill-btn ${ui.tab === 'manage' ? 'active' : ''}" data-action="nav" data-tab="manage" aria-label="관리">
+            <span class="sync-dot ${isLive ? 'live' : ''}"></span>
+            <span>⚙️ 관리</span>
+          </button>
+        `
+            : `
+          <button class="icon-pill-btn" data-action="open-member-modal" aria-label="멤버 입장">
+            <span>🔒 멤버 입장</span>
+          </button>
+        `
+        }
       </div>
     `;
   }
 
   function renderBottomNav(state) {
     const activeEd = getActiveEdition(state);
+    const isMember = Store.isMember();
+    const navEl = document.getElementById('bottom-nav');
+    if (navEl) navEl.classList.toggle('two-col', !isMember);
+
+    if (!isMember) {
+      return `
+        <button class="nav-item ${ui.tab === 'home' ? 'active' : ''}" data-action="nav" data-tab="home">
+          <span style="font-size:19px;line-height:1;">🏛️</span>
+          <span>${activeEd ? `제${activeEd.number}회` : '올해'}</span>
+        </button>
+        <button class="nav-item ${ui.tab === 'archive' ? 'active' : ''}" data-action="nav" data-tab="archive">
+          <span style="font-size:19px;line-height:1;">🏆</span>
+          <span>아카이브</span>
+        </button>
+      `;
+    }
+
     return `
       <button class="nav-item ${ui.tab === 'home' ? 'active' : ''}" data-action="nav" data-tab="home">
         <span style="font-size:19px;line-height:1;">🏛️</span>
@@ -221,6 +249,7 @@
 
     const locked = Store.isEditionLocked(activeEd);
     const revealed = Store.isEditionRevealed(activeEd);
+    const isMember = Store.isMember();
     const entries = state.entries.filter((e) => e.editionId === activeEd.id);
     const countdown = !revealed ? H.getCountdownParts(activeEd.revealAt) : null;
 
@@ -263,14 +292,22 @@
 
         <div class="hero-actions">
           ${
-            !locked
-              ? `<button class="btn btn-gold btn-block" data-action="nav" data-tab="submit">+ 올해 후보 비밀 제출하기</button>`
-              : `<button class="btn btn-outline btn-block" data-action="nav" data-tab="manage">✨ 내년 새 시상식 열기</button>`
-          }
-          ${
-            !locked && !revealed
-              ? `<button class="btn btn-crimson btn-sm btn-block" data-action="toggle-manual-reveal">🔓 어워즈 시작! 지금 바로 봉인 해제하기</button>`
-              : ''
+            isMember
+              ? `
+                ${
+                  !locked
+                    ? `<button class="btn btn-gold btn-block" data-action="nav" data-tab="submit">+ 올해 후보 비밀 제출하기</button>`
+                    : `<button class="btn btn-outline btn-block" data-action="nav" data-tab="manage">✨ 내년 새 시상식 열기</button>`
+                }
+                ${
+                  !locked && !revealed
+                    ? `<button class="btn btn-crimson btn-sm btn-block" data-action="toggle-manual-reveal">🔓 어워즈 시작! 지금 바로 봉인 해제하기</button>`
+                    : ''
+                }
+              `
+              : `
+                <button class="btn btn-gold btn-block" data-action="nav" data-tab="archive">🏆 역대 1~7회 아카이브 구경하기</button>
+              `
           }
         </div>
       </section>
@@ -283,15 +320,15 @@
           const catEntries = entries.filter((e) => e.categoryId === cat.id);
           const hasMine = catEntries.some((e) => Store.isMySubmission(e.id));
           return `
-            <button class="vault-card ${catEntries.length > 0 ? 'has-entries' : ''}" data-action="submit-for-category" data-cat-id="${H.escapeHtml(cat.id)}">
+            <button class="vault-card ${catEntries.length > 0 ? 'has-entries' : ''}" data-action="${isMember ? 'submit-for-category' : 'open-member-modal'}" data-cat-id="${H.escapeHtml(cat.id)}">
               <div class="vault-card-top">
                 <span style="font-size:21px;line-height:1;">${H.escapeHtml(cat.icon)}</span>
-                <span class="vault-wax-mini">${catEntries.length > 0 ? 'G' : '+'}</span>
+                <span class="vault-wax-mini">${catEntries.length > 0 ? 'G' : isMember ? '+' : '🔒'}</span>
               </div>
               <div class="vault-cat-name">${H.escapeHtml(cat.name)}</div>
               <div class="vault-count-line">
                 <span>${catEntries.length > 0 ? `🔒 봉인 ${catEntries.length}편` : '아직 비어있음'}</span>
-                ${hasMine ? '<span style="font-size:10px;color:var(--success);">내 제출 ✓</span>' : ''}
+                ${isMember && hasMine ? '<span style="font-size:10px;color:var(--success);">내 제출 ✓</span>' : ''}
               </div>
             </button>
           `;
@@ -303,8 +340,12 @@
         <div class="vault-notice-banner">
           <span style="font-size:16px;">✉️</span>
           <div>
-            <strong style="color:var(--gold-champagne);">비밀 제출 진행 중</strong><br/>
-            후보는 누구나 미리 제출할 수 있지만, 누가 무엇을 올렸는지는 <strong>어워즈 공개 시각</strong>이 될 때까지 비밀로 봉인됩니다. 부문을 눌러 바로 후보를 제출해보세요!
+            <strong style="color:var(--gold-champagne);">${isMember ? '비밀 제출 진행 중' : '외부 공개 · 보기 전용 모드'}</strong><br/>
+            ${
+              isMember
+                ? '후보는 누구나 미리 제출할 수 있지만, 누가 무엇을 올렸는지는 <strong>어워즈 공개 시각</strong>이 될 때까지 비밀로 봉인됩니다. 부문을 눌러 바로 후보를 제출해보세요!'
+                : '지금은 외부 공개용 보기 전용 화면입니다. 제8회 후보는 <strong>어워즈 공개 시각</strong>에 열리며, 멤버라면 우측 상단 <strong>🔒 멤버 입장</strong>으로 후보를 제출할 수 있어요.'
+            }
           </div>
         </div>
         <div class="section-header first">
@@ -343,7 +384,7 @@
           <h2 class="section-title">${activeEd.number}회 공개된 후보</h2>
         </div>
         ${
-          !locked
+          isMember && !locked
             ? `<button class="btn btn-ghost btn-sm" data-action="toggle-manual-reveal">🔒 다시 봉인</button>`
             : ''
         }
@@ -359,7 +400,7 @@
               <div style="font-size:28px;margin-bottom:8px;">✨</div>
               <p style="margin:0 0 12px;">이 부문에 제출된 후보가 없어요.</p>
               ${
-                !locked
+                isMember && !locked
                   ? `<button class="btn btn-gold btn-sm" data-action="submit-for-category" data-cat-id="${H.escapeHtml(ui.homeCategoryId)}">후보 제출하기</button>`
                   : ''
               }
@@ -849,11 +890,29 @@
         </div>
       </div>
 
+      <!-- 0. 친구 초대 링크 & 외부 공개 미리보기 -->
+      ${
+        Store.getPasscode()
+          ? `
+        <section class="manage-section">
+          <h3 class="manage-title">🔑 외부 공개 & 친구 초대 링크</h3>
+          <p class="manage-desc">
+            일반 주소(<code>${H.escapeHtml(window.location.origin)}</code>)는 <strong>외부 공개용(보기 전용)</strong>으로 안전하게 보호됩니다. 친구들에게는 아래 초대 링크를 공유하거나 암호(<code>${H.escapeHtml(Store.getPasscode())}</code>)를 알려주세요!
+          </p>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button class="btn btn-gold btn-sm" data-action="copy-invite-link">🔗 친구 초대 링크 복사</button>
+            <button class="btn btn-ghost btn-sm" data-action="logout-member">👀 외부 공개 미리보기</button>
+          </div>
+        </section>
+      `
+          : ''
+      }
+
       <!-- 1. 어워즈 공개 일시 & 연간 마감 -->
       <section class="manage-section">
         <h3 class="manage-title">1. 제${activeEd?.number || 8}회 (${activeEd?.year || 2026}) 공개 & 마감</h3>
         <p class="manage-desc">
-          지정한 어워즈 공개 일시가 되면 비밀 봉인이 자동으로 열립니다. 그 해가 지나거나 마감 버튼을 누르면 과거 아카이브로 영구 잠금됩니다.
+          지정한 어워즈 공개 일시가 되면 비밀 봉인이 자동으로 열립니다. 시상식이 끝난 뒤 마감 버튼을 누르면 과거 아카이브(읽기 전용)로 잠금됩니다.
         </p>
 
         ${
@@ -884,6 +943,11 @@
           <div style="font-size:12.5px;color:var(--gold-champagne);margin-bottom:10px;">
             🔒 현재 회차(${activeEd?.title || ''})는 마감되어 아카이브에 보관되었습니다.
           </div>
+          ${
+            activeEd
+              ? `<button class="btn btn-gold btn-block btn-sm" data-action="reopen-current-edition">🔓 제${activeEd.number}회 후보 제출 다시 열기 (비밀 봉인)</button>`
+              : ''
+          }
         `
         }
 
@@ -977,12 +1041,51 @@
       const cat = state.categories.find((c) => c.id === entry.categoryId);
       const ed = state.editions.find((e) => e.id === entry.editionId);
       const locked = Store.isEditionLocked(ed);
+      const isMember = Store.isMember();
       const linkBadge = H.detectLinkBadge(entry.linkUrl);
       const safeLink = H.sanitizeUrl(entry.linkUrl);
 
       const catDisplay = entry.customCategory
         ? entry.customCategory
         : `${cat?.icon || '🏆'} ${cat?.name || ''}`;
+
+      if (isMember && ui.modal.payload.editing) {
+        sheet.innerHTML = `
+          <div class="modal-handle"></div>
+          <div class="modal-header">
+            <h3 class="modal-title">${ed ? `제${ed.number}회 (${ed.year}) 기록 수정` : '기록 수정'}</h3>
+            <button class="icon-close-btn" data-action="close-modal">✕</button>
+          </div>
+          <form id="edit-entry-form" data-entry-id="${H.escapeHtml(entry.id)}" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="field">
+              <label>작품 / 항목 제목 *</label>
+              <input class="input" name="title" value="${H.escapeHtml(entry.title)}" required />
+            </div>
+            <div class="field">
+              <label>부제 / 한 줄 정보 <span class="field-hint">아티스트·감독·플랫폼 등</span></label>
+              <input class="input" name="subtitle" value="${H.escapeHtml(entry.subtitle || '')}" placeholder="예: Netflix · 감독/아티스트명" />
+            </div>
+            <div class="field">
+              <label>보충설명 / 코멘트 <span class="field-hint">수상 이유, 당시 추억 등</span></label>
+              <textarea class="textarea" name="comment" placeholder="보충설명이나 한줄평을 적어주세요">${H.escapeHtml(entry.comment || '')}</textarea>
+            </div>
+            <div class="field">
+              <label>관련 링크 URL <span class="field-hint">선택</span></label>
+              <input class="input" name="linkUrl" type="url" value="${H.escapeHtml(entry.linkUrl || '')}" placeholder="https://..." />
+            </div>
+            <div class="field">
+              <label>대표 이미지 URL <span class="field-hint">선택</span></label>
+              <input class="input" name="imageUrl" type="url" value="${H.escapeHtml(entry.imageUrl || '')}" placeholder="https://..." />
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">
+              <button type="button" class="btn btn-ghost" data-action="cancel-edit-entry" data-entry-id="${H.escapeHtml(entry.id)}">취소</button>
+              <button type="submit" class="btn btn-gold">저장하기</button>
+            </div>
+          </form>
+        `;
+        return;
+      }
+
       sheet.innerHTML = `
         <div class="modal-handle"></div>
         <div class="modal-header">
@@ -1009,17 +1112,43 @@
             : ''
         }
         ${
-          locked
-            ? `<div style="text-align:center;font-size:12px;color:var(--text-muted);padding-top:4px;">🔒 마감된 과거 회차 기록입니다 (읽기 전용)</div>`
+          !isMember
+            ? `<div style="text-align:center;font-size:11.5px;color:var(--text-muted);padding-top:4px;">🏆 GRANNY AWARDS 공식 아카이브</div>`
+            : locked
+            ? `
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <button class="btn btn-ghost btn-block btn-sm" data-action="start-edit-entry" data-entry-id="${H.escapeHtml(entry.id)}">✏️ 제목 · 보충설명 수정</button>
+            <div style="text-align:center;font-size:11.5px;color:var(--text-muted);">🔒 마감된 회차 (신규 추가·삭제 불가)</div>
+          </div>
+        `
             : `
           <div style="display:flex;flex-direction:column;gap:8px;">
             <button class="btn ${entry.isWinner ? 'btn-ghost' : 'btn-gold'} btn-block btn-sm" data-action="toggle-winner" data-entry-id="${H.escapeHtml(entry.id)}">
               ${entry.isWinner ? '🏆 수상작 선정 해제' : '🏆 올해 이 부문 수상작으로 선정'}
             </button>
+            <button class="btn btn-ghost btn-block btn-sm" data-action="start-edit-entry" data-entry-id="${H.escapeHtml(entry.id)}">✏️ 제목 · 보충설명 수정</button>
             <button class="btn btn-danger btn-block btn-sm" data-action="delete-entry" data-entry-id="${H.escapeHtml(entry.id)}">🗑️ 후보 삭제</button>
           </div>
         `
         }
+      `;
+      return;
+    }
+
+    if (ui.modal.type === 'member-login') {
+      sheet.innerHTML = `
+        <div class="modal-handle"></div>
+        <div class="modal-header">
+          <h3 class="modal-title">🔒 멤버 입장</h3>
+          <button class="icon-close-btn" data-action="close-modal">✕</button>
+        </div>
+        <p style="font-size:13px;color:var(--text-muted);margin:0 0 14px;">
+          Granny Awards 멤버 전용 암호를 입력하면 올해 후보 제출과 관리 기능을 이용할 수 있어요.
+        </p>
+        <form id="member-login-form" style="display:flex;flex-direction:column;gap:12px;">
+          <input class="input" name="passcode" type="password" inputmode="text" placeholder="멤버 암호 입력" autocomplete="off" required autofocus />
+          <button type="submit" class="btn btn-gold btn-block">입장하기</button>
+        </form>
       `;
       return;
     }
@@ -1106,6 +1235,10 @@
     if (!state) return;
     ensureSelections(state);
 
+    if (!Store.isMember() && (ui.tab === 'submit' || ui.tab === 'manage')) {
+      ui.tab = 'home';
+    }
+
     document.getElementById('topbar').innerHTML = renderTopbar(state, syncStatus);
     document.getElementById('bottom-nav').innerHTML = renderBottomNav(state);
 
@@ -1148,8 +1281,36 @@
     try {
       switch (action) {
         case 'nav':
+          if (!Store.isMember() && (trigger.dataset.tab === 'submit' || trigger.dataset.tab === 'manage')) {
+            ui.modal = { type: 'member-login', payload: {} };
+            render();
+            return;
+          }
           ui.tab = trigger.dataset.tab;
           window.scrollTo({ top: 0, behavior: 'instant' });
+          render();
+          break;
+
+        case 'open-member-modal':
+          ui.modal = { type: 'member-login', payload: {} };
+          render();
+          break;
+
+        case 'copy-invite-link': {
+          const inviteUrl = `${window.location.origin}${window.location.pathname}?code=${encodeURIComponent(Store.getPasscode())}`;
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(inviteUrl);
+            H.showToast('🔗 친구 전용 초대 링크를 복사했습니다!');
+          } else {
+            prompt('아래 친구 전용 초대 링크를 복사해 공유하세요:', inviteUrl);
+          }
+          break;
+        }
+
+        case 'logout-member':
+          Store.lockMember();
+          ui.tab = 'home';
+          H.showToast('👀 외부 공개(보기 전용) 화면으로 전환했습니다.');
           render();
           break;
 
@@ -1194,6 +1355,24 @@
             ui.archiveSubTab = 'edition';
             ui.archiveEditionId = activeEd.id;
             H.showToast(`📜 제${activeEd.number}회가 아카이브에 영구 기록되었습니다!`);
+            render();
+          }
+          break;
+
+        case 'reopen-current-edition':
+          if (!activeEd) return;
+          {
+            const futureReveal =
+              activeEd.revealAt && new Date(activeEd.revealAt).getTime() > Date.now()
+                ? activeEd.revealAt
+                : window.GrannySeed.defaultRevealIso();
+            await Store.saveEdition({
+              ...activeEd,
+              status: 'open',
+              manualReveal: false,
+              revealAt: futureReveal,
+            });
+            H.showToast(`🔓 제${activeEd.number}회 후보 제출을 다시 열고 비밀 봉인했습니다!`);
             render();
           }
           break;
@@ -1295,7 +1474,17 @@
           break;
 
         case 'open-entry':
-          ui.modal = { type: 'entry', payload: { entryId: trigger.dataset.entryId } };
+          ui.modal = { type: 'entry', payload: { entryId: trigger.dataset.entryId, editing: false } };
+          render();
+          break;
+
+        case 'start-edit-entry':
+          ui.modal = { type: 'entry', payload: { entryId: trigger.dataset.entryId, editing: true } };
+          render();
+          break;
+
+        case 'cancel-edit-entry':
+          ui.modal = { type: 'entry', payload: { entryId: trigger.dataset.entryId, editing: false } };
           render();
           break;
 
@@ -1516,6 +1705,39 @@
             ? `✨ "${title}" 후보가 게시되었습니다!`
             : `🔒 "${title}" 비밀 봉투에 안전하게 접수되었습니다!`
         );
+        render();
+        return;
+      }
+
+      if (form.id === 'member-login-form') {
+        const code = (new FormData(form).get('passcode') || '').toString().trim();
+        if (Store.tryUnlockMember(code)) {
+          ui.modal = null;
+          H.showToast('✨ 멤버로 입장했습니다! 후보 제출과 관리가 열렸어요.');
+          render();
+        } else {
+          H.showToast('암호가 일치하지 않습니다.', true);
+        }
+        return;
+      }
+
+      if (form.id === 'edit-entry-form') {
+        const fd = new FormData(form);
+        const entryId = form.dataset.entryId;
+        const existing = state.entries.find((x) => x.id === entryId);
+        if (!existing) return;
+        const title = (fd.get('title') || '').toString().trim();
+        if (!title) return;
+        await Store.saveEntry({
+          ...existing,
+          title,
+          subtitle: (fd.get('subtitle') || '').toString().trim(),
+          comment: (fd.get('comment') || '').toString().trim(),
+          linkUrl: (fd.get('linkUrl') || '').toString().trim(),
+          imageUrl: (fd.get('imageUrl') || '').toString().trim(),
+        });
+        ui.modal = { type: 'entry', payload: { entryId, editing: false } };
+        H.showToast('✨ 기록을 수정했습니다!');
         render();
         return;
       }

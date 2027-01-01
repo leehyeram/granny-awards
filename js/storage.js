@@ -9,10 +9,12 @@ window.GrannyStore = (function () {
   const PROFILE_KEY = 'granny_awards_v2_profile';
   const MY_SUBS_KEY = 'granny_awards_v2_my_subs';
   const SUPABASE_KEY = 'granny_awards_supabase_cfg_v1';
+  const MEMBER_KEY = 'granny_awards_member_unlocked_v1';
 
   let state = null;
   let profile = { name: '' };
   let mySubmissionIds = [];
+  let memberUnlocked = false;
   let supabaseClient = null;
   let realtimeChannel = null;
   let syncStatus = { mode: 'local', connected: false, error: null };
@@ -39,8 +41,7 @@ window.GrannyStore = (function () {
 
   function isEditionLocked(ed) {
     if (!ed) return true;
-    const currentYear = new Date().getFullYear();
-    return ed.status === 'archived' || Number(ed.year) < currentYear;
+    return ed.status === 'archived';
   }
 
   function isEditionRevealed(ed) {
@@ -337,10 +338,71 @@ window.GrannyStore = (function () {
     notify();
   }
 
+  function getPasscode() {
+    return (window.GRANNY_CONFIG?.FRIEND_PASSCODE || '').toString().trim();
+  }
+
+  function isMember() {
+    const code = getPasscode();
+    if (!code) return true; // 암호 미설정 시 모두 허용
+    return memberUnlocked;
+  }
+
+  function tryUnlockMember(input) {
+    const code = getPasscode();
+    if (!code) return true;
+    if ((input || '').toString().trim() === code) {
+      memberUnlocked = true;
+      try {
+        localStorage.setItem(MEMBER_KEY, code);
+      } catch (_) {}
+      notify();
+      return true;
+    }
+    return false;
+  }
+
+  function lockMember() {
+    memberUnlocked = false;
+    try {
+      localStorage.removeItem(MEMBER_KEY);
+    } catch (_) {}
+    notify();
+  }
+
+  function loadMemberSession() {
+    const code = getPasscode();
+    if (!code) {
+      memberUnlocked = true;
+      return;
+    }
+    // 1. 초대 링크 (?code=...) 자동 인증 후 URL 깔끔하게 정리
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlCode = (params.get('code') || '').trim();
+      if (urlCode && urlCode === code) {
+        memberUnlocked = true;
+        localStorage.setItem(MEMBER_KEY, code);
+        params.delete('code');
+        const cleanQuery = params.toString();
+        const cleanUrl = window.location.pathname + (cleanQuery ? `?${cleanQuery}` : '') + window.location.hash;
+        window.history.replaceState({}, '', cleanUrl);
+        return;
+      }
+    } catch (_) {}
+    // 2. 이전 인증 기억 확인
+    try {
+      memberUnlocked = localStorage.getItem(MEMBER_KEY) === code;
+    } catch (_) {
+      memberUnlocked = false;
+    }
+  }
+
   async function init() {
     state = loadLocal();
     profile = loadProfile();
     mySubmissionIds = loadMySubs();
+    loadMemberSession();
 
     const cfg = getSupabaseConfig();
     if (cfg && window.supabase?.createClient) {
@@ -425,13 +487,21 @@ window.GrannyStore = (function () {
 
   async function saveEntry(entry) {
     const targetEd = state.editions.find((e) => e.id === entry.editionId);
-    if (isEditionLocked(targetEd)) {
-      throw new Error('마감된 과거 회차는 수정하거나 후보를 추가할 수 없습니다.');
+    const exists = state.entries.find((e) => e.id === entry.id);
+    if (isEditionLocked(targetEd) && !exists) {
+      throw new Error('마감된 과거 회차에는 새 후보를 추가할 수 없습니다.');
     }
 
-    const exists = state.entries.find((e) => e.id === entry.id);
     const record = exists
-      ? { ...exists, ...entry }
+      ? {
+          ...exists,
+          ...entry,
+          title: (entry.title != null ? entry.title : exists.title).trim(),
+          subtitle: (entry.subtitle != null ? entry.subtitle : exists.subtitle || '').trim(),
+          comment: (entry.comment != null ? entry.comment : exists.comment || '').trim(),
+          imageUrl: (entry.imageUrl != null ? entry.imageUrl : exists.imageUrl || '').trim(),
+          linkUrl: (entry.linkUrl != null ? entry.linkUrl : exists.linkUrl || '').trim(),
+        }
       : {
           id: entry.id || uid('ent'),
           editionId: entry.editionId,
@@ -457,7 +527,8 @@ window.GrannyStore = (function () {
     saveLocal();
     notify();
     if (supabaseClient) {
-      await supabaseClient.from('granny_entries').upsert(entryToRow(record));
+      const { error } = await supabaseClient.from('granny_entries').upsert(entryToRow(record));
+      if (error) throw new Error(error.message || 'Supabase 저장 실패');
     }
     return record;
   }
@@ -548,6 +619,10 @@ window.GrannyStore = (function () {
     getSyncStatus: () => syncStatus,
     getProfile: () => profile,
     saveProfile,
+    getPasscode,
+    isMember,
+    tryUnlockMember,
+    lockMember,
     isMySubmission,
     isEditionLocked,
     isEditionRevealed,
