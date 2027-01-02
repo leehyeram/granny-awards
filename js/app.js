@@ -35,6 +35,10 @@
     ytResults: [],
     ytQueryUsed: '',
     showCustomMedia: false,
+    instaPageCount: 2, // 1 | 2
+    instaTheme: 'dark', // 'dark' | 'ivory'
+    instaCards: [],
+    instaLoading: false,
     modal: null,
   };
 
@@ -137,6 +141,21 @@
         ? '<span class="award-inline-pill best">🏆 BEST</span>'
         : '';
 
+    const showLiveActions = Boolean(options.ceremonyActions);
+    const isWorstEntry = entry.awardType === 'worst';
+    const pickBtnClass = entry.isWinner
+      ? isWorstEntry
+        ? 'btn-worst-selected'
+        : 'btn-gold'
+      : 'btn-outline';
+    const pickBtnLabel = entry.isWinner
+      ? isWorstEntry
+        ? '💀 WORST 최종 선정됨 ✓'
+        : '🏆 최종 선정됨 ✓'
+      : isWorstEntry
+      ? '💀 WORST 최종 선정'
+      : '🏆 최종 선정';
+
     return `
       <article class="entry-card ${cardClass}" data-action="open-entry" data-entry-id="${H.escapeHtml(entry.id)}">
         ${renderPosterHtml(entry, cat)}
@@ -157,18 +176,42 @@
             ${entry.subtitle ? `<p class="entry-sub">${H.escapeHtml(entry.subtitle)}</p>` : ''}
             ${entry.comment ? `<p class="entry-comment">“${H.escapeHtml(entry.comment)}”</p>` : ''}
           </div>
-          <div class="entry-footer">
-            ${
-              entry.submittedBy
-                ? `<span class="recommender-tag">추천 <strong>${H.escapeHtml(entry.submittedBy)}</strong></span>`
-                : '<span></span>'
-            }
-            ${
-              linkBadge && safeLink
-                ? `<a class="link-pill" href="${H.escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" data-stop-card="true">${H.escapeHtml(linkBadge.icon)} ${H.escapeHtml(linkBadge.label)}</a>`
-                : ''
-            }
-          </div>
+          ${
+            showLiveActions
+              ? `
+            <div class="entry-footer" style="margin-top:2px;">
+              ${
+                entry.submittedBy
+                  ? `<span class="recommender-tag">추천 <strong>${H.escapeHtml(entry.submittedBy)}</strong></span>`
+                  : '<span></span>'
+              }
+            </div>
+            <div class="ceremony-card-actions">
+              ${
+                linkBadge && safeLink
+                  ? `<a class="btn btn-ghost" href="${H.escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" data-stop-card="true">${H.escapeHtml(linkBadge.icon)} ${H.escapeHtml(linkBadge.label)}</a>`
+                  : ''
+              }
+              <button type="button" class="btn ceremony-pick-btn ${pickBtnClass}" data-action="toggle-winner" data-entry-id="${H.escapeHtml(entry.id)}">
+                ${pickBtnLabel}
+              </button>
+            </div>
+          `
+              : `
+            <div class="entry-footer">
+              ${
+                entry.submittedBy
+                  ? `<span class="recommender-tag">추천 <strong>${H.escapeHtml(entry.submittedBy)}</strong></span>`
+                  : '<span></span>'
+              }
+              ${
+                linkBadge && safeLink
+                  ? `<a class="link-pill" href="${H.escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" data-stop-card="true">${H.escapeHtml(linkBadge.icon)} ${H.escapeHtml(linkBadge.label)}</a>`
+                  : ''
+              }
+            </div>
+          `
+          }
         </div>
       </article>
     `;
@@ -375,55 +418,107 @@
       `;
     }
 
-    // ---- 어워즈 공개 상태: 모든 후보 열람 & 수상작 지정 ----
-    const filtered =
-      ui.homeCategoryId === 'all'
-        ? entries
-        : entries.filter((e) => e.categoryId === ui.homeCategoryId);
+    // ---- 어워즈 공개 상태: 부문별 깔끔 정리 + 유튜브 바로 보기 + 원탭 최종 선정(폭죽) + 인스타 요약 생성 ----
+    const canCrown = isMember && !locked;
+    const crownedCatsCount = state.categories.filter((c) =>
+      entries.some((e) => e.categoryId === c.id && e.isWinner)
+    ).length;
+    const totalWinnersCount = entries.filter((e) => e.isWinner).length;
+    const progressPct = Math.round((crownedCatsCount / Math.max(1, state.categories.length)) * 100);
 
     const categoryChips = [
-      `<button class="chip ${ui.homeCategoryId === 'all' ? 'active' : ''}" data-action="home-cat" data-cat-id="all">전체 <span class="chip-badge">${entries.length}</span></button>`,
+      `<button class="chip ${ui.homeCategoryId === 'all' ? 'active' : ''}" data-action="home-cat" data-cat-id="all">전체 부문 <span class="chip-badge">${entries.length}</span></button>`,
       ...state.categories.map((cat) => {
-        const count = entries.filter((e) => e.categoryId === cat.id).length;
+        const catEntries = entries.filter((e) => e.categoryId === cat.id);
+        const hasWin = catEntries.some((e) => e.isWinner);
         return `
           <button class="chip ${ui.homeCategoryId === cat.id ? 'active' : ''}" data-action="home-cat" data-cat-id="${H.escapeHtml(cat.id)}">
-            ${H.escapeHtml(cat.icon)} ${H.escapeHtml(cat.name)} <span class="chip-badge">${count}</span>
+            ${hasWin ? '✓ ' : ''}${H.escapeHtml(cat.icon)} ${H.escapeHtml(cat.name)} <span class="chip-badge">${catEntries.length}</span>
           </button>
         `;
       }),
     ].join('');
 
+    const renderCategorySection = (cat, idx) => {
+      const catEntries = entries.filter((e) => e.categoryId === cat.id);
+      const bestEntries = catEntries.filter((e) => e.awardType !== 'worst');
+      const worstEntries = catEntries.filter((e) => e.awardType === 'worst');
+      const winnerCount = catEntries.filter((e) => e.isWinner).length;
+
+      let cardsHtml = '';
+      if (catEntries.length === 0) {
+        cardsHtml = `
+          <div class="empty-box" style="padding:20px 14px;">
+            <p style="margin:0;font-size:13px;">제출된 후보가 없어요.</p>
+          </div>
+        `;
+      } else if (cat.bestWorst && bestEntries.length > 0 && worstEntries.length > 0) {
+        cardsHtml = `
+          <div class="ceremony-sublabel best">🏆 BEST 후보 (${bestEntries.length})</div>
+          <div class="card-stack">${bestEntries.map((e) => renderEntryCard(e, state, { ceremonyActions: canCrown })).join('')}</div>
+          <div class="ceremony-sublabel worst" style="margin-top:14px;">💀 WORST 후보 (${worstEntries.length})</div>
+          <div class="card-stack">${worstEntries.map((e) => renderEntryCard(e, state, { ceremonyActions: canCrown })).join('')}</div>
+        `;
+      } else {
+        cardsHtml = `<div class="card-stack">${catEntries.map((e) => renderEntryCard(e, state, { ceremonyActions: canCrown })).join('')}</div>`;
+      }
+
+      return `
+        <section class="ceremony-cat-block">
+          <div class="ceremony-cat-banner">
+            <div>
+              <div class="ceremony-cat-num">CATEGORY ${String(idx + 1).padStart(2, '0')}</div>
+              <h3 class="ceremony-cat-title">${H.escapeHtml(cat.icon)} ${H.escapeHtml(cat.name)}</h3>
+            </div>
+            <span class="entry-edition-pill" style="${winnerCount > 0 ? 'color:var(--success);border-color:rgba(95,180,132,0.45);' : ''}">
+              ${winnerCount > 0 ? `🏆 ${winnerCount}건 선정` : `후보 ${catEntries.length}편`}
+            </span>
+          </div>
+          ${cardsHtml}
+        </section>
+      `;
+    };
+
+    const categoriesToRender =
+      ui.homeCategoryId === 'all'
+        ? state.categories.map((cat, idx) => ({ cat, idx }))
+        : state.categories
+            .map((cat, idx) => ({ cat, idx }))
+            .filter(({ cat }) => cat.id === ui.homeCategoryId);
+
     return `
       ${heroHtml}
+
+      <section class="ceremony-progress-card">
+        <div class="ceremony-progress-top">
+          <div>
+            <div style="font-size:13px;font-weight:700;color:var(--gold-champagne);">🏆 제${activeEd.number}회 최종 선정 현황</div>
+            <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">${crownedCatsCount} / ${state.categories.length} 부문 선정 완료 · 총 ${totalWinnersCount}건 확정</div>
+          </div>
+          ${
+            isMember && !locked
+              ? `<button class="btn btn-ghost btn-sm" data-action="toggle-manual-reveal">🔒 다시 봉인</button>`
+              : ''
+          }
+        </div>
+        <div class="ceremony-progress-bar">
+          <div class="ceremony-progress-fill" style="width:${progressPct}%"></div>
+        </div>
+        <button class="btn btn-gold btn-block btn-sm" data-action="open-insta-modal" data-ed-id="${H.escapeHtml(activeEd.id)}">
+          📸 인스타 피드 요약 이미지 만들기 (1~2장)
+        </button>
+      </section>
+
       <div class="section-header first">
         <div>
-          <p class="section-kicker">UNVEILED NOMINEES</p>
-          <h2 class="section-title">${activeEd.number}회 공개된 후보</h2>
+          <p class="section-kicker">UNVEILED BY CATEGORY</p>
+          <h2 class="section-title">${activeEd.number}회 부문별 후보 & 최종 선정</h2>
         </div>
-        ${
-          isMember && !locked
-            ? `<button class="btn btn-ghost btn-sm" data-action="toggle-manual-reveal">🔒 다시 봉인</button>`
-            : ''
-        }
       </div>
 
       <div class="chip-scroll">${categoryChips}</div>
 
-      ${
-        filtered.length > 0
-          ? `<div class="card-stack">${filtered.map((e) => renderEntryCard(e, state)).join('')}</div>`
-          : `
-            <div class="empty-box">
-              <div style="font-size:28px;margin-bottom:8px;">✨</div>
-              <p style="margin:0 0 12px;">이 부문에 제출된 후보가 없어요.</p>
-              ${
-                isMember && !locked
-                  ? `<button class="btn btn-gold btn-sm" data-action="submit-for-category" data-cat-id="${H.escapeHtml(ui.homeCategoryId)}">후보 제출하기</button>`
-                  : ''
-              }
-            </div>
-          `
-      }
+      ${categoriesToRender.map(({ cat, idx }) => renderCategorySection(cat, idx)).join('')}
     `;
   }
 
@@ -828,9 +923,12 @@
           </div>
           <div class="archive-edition-num">#${ed.number}</div>
         </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:11px;padding-top:10px;border-top:1px solid var(--gold-border-soft);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:11px;padding-top:10px;border-top:1px solid var(--gold-border-soft);flex-wrap:wrap;">
           <span style="font-size:11.5px;color:var(--text-muted);">🏆 BEST ${bestEntries.length} · 💀 WORST ${worstEntries.length}</span>
-          <span class="locked-badge">🔒 읽기 전용</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button class="btn btn-outline btn-sm" style="padding:4px 10px;font-size:11px;" data-action="open-insta-modal" data-ed-id="${H.escapeHtml(ed.id)}">📸 인스타 요약</button>
+            <span class="locked-badge">🔒 마감</span>
+          </div>
         </div>
       </div>
 
@@ -1201,6 +1299,75 @@
       return;
     }
 
+    if (ui.modal.type === 'insta-export') {
+      const ed = state.editions.find((e) => e.id === ui.modal.payload.editionId) || getActiveEdition(state);
+      const edEntries = state.entries.filter((e) => e.editionId === ed?.id);
+      const winnersCount = edEntries.filter((e) => e.isWinner).length;
+      const isArchived = ed && Store.isEditionLocked(ed);
+      const canNativeShare = Boolean(navigator.canShare && navigator.share);
+
+      sheet.innerHTML = `
+        <div class="modal-handle"></div>
+        <div class="modal-header">
+          <h3 class="modal-title">📸 인스타 피드 요약 이미지</h3>
+          <button class="icon-close-btn" data-action="close-modal">✕</button>
+        </div>
+        <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 12px;">
+          인스타그램 피드 최적 비율(<strong>4:5 · 1080×1350</strong>)로 제${ed?.number || 8}회 결과를 깔끔한 카드 이미지로 만들어 저장할 수 있어요.
+          ${!isArchived && winnersCount === 0 ? '<br/><span style="color:var(--gold-champagne);">※ 아직 최종 선정 전이라 현재 후보 기준으로 미리보기를 표시합니다.</span>' : ''}
+        </p>
+
+        <div class="segmented" style="margin-bottom:8px;">
+          <button class="seg-btn ${ui.instaPageCount === 2 ? 'active' : ''}" data-action="set-insta-pages" data-pages="2">📄 2장 분할 (1/2 · 2/2)</button>
+          <button class="seg-btn ${ui.instaPageCount === 1 ? 'active' : ''}" data-action="set-insta-pages" data-pages="1">📃 1장 전체 요약</button>
+        </div>
+        <div class="segmented" style="margin-bottom:10px;">
+          <button class="seg-btn ${ui.instaTheme === 'dark' ? 'active' : ''}" data-action="set-insta-theme" data-theme="dark">🖤 블랙 & 골드</button>
+          <button class="seg-btn ${ui.instaTheme === 'ivory' ? 'active' : ''}" data-action="set-insta-theme" data-theme="ivory">🤍 아이보리</button>
+        </div>
+
+        ${
+          ui.instaLoading
+            ? `<div class="empty-box" style="padding:36px 16px;">✨ 고화질 인스타 이미지를 생성하는 중...</div>`
+            : `
+          <div class="insta-preview-stack">
+            ${ui.instaCards
+              .map(
+                (card, idx) => `
+                  <div class="insta-preview-card">
+                    <img src="${card.dataUrl}" alt="${H.escapeHtml(card.filename)}" />
+                    <div class="insta-preview-bar">
+                      <span style="font-size:12px;color:var(--text-warm);font-weight:600;">
+                        ${card.total > 1 ? `슬라이드 ${card.index} / ${card.total}` : '전체 요약 1장'} (1080×1350)
+                      </span>
+                      <div style="display:flex;gap:6px;">
+                        ${
+                          canNativeShare
+                            ? `<button type="button" class="btn btn-outline btn-sm" data-action="share-insta-card" data-idx="${idx}">📤 공유</button>`
+                            : ''
+                        }
+                        <button type="button" class="btn btn-gold btn-sm" data-action="download-insta-card" data-idx="${idx}">⬇️ 저장</button>
+                      </div>
+                    </div>
+                  </div>
+                `
+              )
+              .join('')}
+          </div>
+          ${
+            ui.instaCards.length > 1
+              ? `<button type="button" class="btn btn-gold btn-block btn-sm" data-action="download-all-insta">⬇️ 2장 모두 한 번에 저장하기</button>`
+              : ''
+          }
+          <p style="font-size:11px;color:var(--text-muted);text-align:center;margin:10px 0 0;">
+            💡 아이폰에서는 위 미리보기 이미지를 길게 눌러 “사진에 저장”할 수도 있어요.
+          </p>
+        `
+        }
+      `;
+      return;
+    }
+
     if (ui.modal.type === 'member-login') {
       sheet.innerHTML = `
         <div class="modal-handle"></div>
@@ -1337,9 +1504,31 @@
     syncCountdownTimer(state);
   }
 
+  async function rebuildInstaPreview(editionId) {
+    const state = Store.getState();
+    const ed = state.editions.find((e) => e.id === editionId) || getActiveEdition(state);
+    if (!ed) return;
+    try {
+      const cards = await H.generateInstagramCards({
+        edition: ed,
+        categories: state.categories,
+        entries: state.entries,
+        pageCount: ui.instaPageCount,
+        theme: ui.instaTheme,
+      });
+      ui.instaCards = cards;
+    } catch (err) {
+      ui.instaCards = [];
+      H.showToast('인스타 이미지 생성에 실패했습니다.', true);
+    } finally {
+      ui.instaLoading = false;
+      render();
+    }
+  }
+
   // ==================== EVENTS ====================
   document.addEventListener('click', async (e) => {
-    if (e.target.closest('[data-stop-card="true"]')) return;
+    if (e.target.closest('a[data-stop-card="true"]')) return;
     if (e.target.id === 'modal-backdrop') {
       ui.modal = null;
       render();
@@ -1417,8 +1606,8 @@
             H.showToast('🔒 후보들을 다시 비밀 봉인했습니다.');
           } else {
             await Store.saveEdition({ ...activeEd, manualReveal: true });
-            H.launchGoldConfetti();
-            H.showToast('✨ 봉인이 해제되었습니다! 올해의 모든 후보가 공개됩니다!');
+            H.launchFireworks('best');
+            H.showToast('🎆 봉인이 해제되었습니다! 올해의 모든 후보가 부문별로 공개됩니다!');
           }
           break;
         }
@@ -1565,12 +1754,86 @@
           break;
 
         case 'toggle-winner': {
+          const targetEntry = state.entries.find((x) => x.id === trigger.dataset.entryId);
           const won = await Store.toggleWinner(trigger.dataset.entryId);
           if (won) {
-            H.launchGoldConfetti();
-            H.showToast('🏆 올해의 수상작으로 선정했습니다!');
+            H.launchFireworks(targetEntry?.awardType === 'worst' ? 'worst' : 'best');
+            H.showToast(
+              targetEntry?.awardType === 'worst'
+                ? '🎆💀 올해의 WORST로 최종 선정되었습니다!'
+                : '🎆🏆 올해의 수상작으로 최종 선정되었습니다!'
+            );
           } else {
-            H.showToast('수상작 선정을 해제했습니다.');
+            H.showToast('최종 선정을 해제했습니다.');
+          }
+          break;
+        }
+
+        case 'open-insta-modal': {
+          const edId = trigger.dataset.edId || activeEd?.id;
+          ui.modal = { type: 'insta-export', payload: { editionId: edId } };
+          ui.instaLoading = true;
+          ui.instaCards = [];
+          render();
+          await rebuildInstaPreview(edId);
+          break;
+        }
+
+        case 'set-insta-pages': {
+          ui.instaPageCount = Number(trigger.dataset.pages) === 1 ? 1 : 2;
+          ui.instaLoading = true;
+          render();
+          await rebuildInstaPreview(ui.modal?.payload?.editionId || activeEd?.id);
+          break;
+        }
+
+        case 'set-insta-theme': {
+          ui.instaTheme = trigger.dataset.theme === 'ivory' ? 'ivory' : 'dark';
+          ui.instaLoading = true;
+          render();
+          await rebuildInstaPreview(ui.modal?.payload?.editionId || activeEd?.id);
+          break;
+        }
+
+        case 'download-insta-card': {
+          const card = ui.instaCards[Number(trigger.dataset.idx)];
+          if (!card) return;
+          const a = document.createElement('a');
+          a.href = card.dataUrl;
+          a.download = card.filename;
+          a.click();
+          H.showToast(`📸 ${card.filename} 저장을 시작했습니다!`);
+          break;
+        }
+
+        case 'download-all-insta': {
+          ui.instaCards.forEach((card, i) => {
+            setTimeout(() => {
+              const a = document.createElement('a');
+              a.href = card.dataUrl;
+              a.download = card.filename;
+              a.click();
+            }, i * 350);
+          });
+          H.showToast('📸 인스타 요약 이미지 2장을 모두 저장합니다!');
+          break;
+        }
+
+        case 'share-insta-card': {
+          const card = ui.instaCards[Number(trigger.dataset.idx)];
+          if (!card) return;
+          const blob = await (await fetch(card.dataUrl)).blob();
+          const file = new File([blob], card.filename, { type: 'image/png' });
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              files: [file],
+              title: 'Granny Awards 결과 요약',
+            });
+          } else {
+            const a = document.createElement('a');
+            a.href = card.dataUrl;
+            a.download = card.filename;
+            a.click();
           }
           break;
         }

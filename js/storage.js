@@ -555,23 +555,15 @@ window.GrannyStore = (function () {
     if (isEditionLocked(ed)) {
       throw new Error('마감된 과거 회차는 변경할 수 없습니다.');
     }
+    // BEST / WORST 각각 독립 선정 및 공동 수상까지 지원하기 위해 해당 후보의 선정 상태를 직접 토글
     const nextState = !target.isWinner;
-    const affected = [];
-    state.entries = state.entries.map((e) => {
-      if (e.editionId === target.editionId && e.categoryId === target.categoryId) {
-        const val = e.id === entryId ? nextState : false;
-        if (val !== e.isWinner) {
-          const updated = { ...e, isWinner: val };
-          affected.push(updated);
-          return updated;
-        }
-      }
-      return e;
-    });
+    const updated = { ...target, isWinner: nextState };
+    state.entries = state.entries.map((e) => (e.id === entryId ? updated : e));
     saveLocal();
     notify();
-    if (supabaseClient && affected.length > 0) {
-      await supabaseClient.from('granny_entries').upsert(affected.map(entryToRow));
+    if (supabaseClient) {
+      const { error } = await supabaseClient.from('granny_entries').upsert(entryToRow(updated));
+      if (error) throw new Error(error.message || 'Supabase 저장 실패');
     }
     return nextState;
   }
