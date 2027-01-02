@@ -1073,6 +1073,149 @@ body {
   color: var(--text-ivory);
 }
 
+/* ==================== UNVEILED CEREMONY HOSTING UI ==================== */
+.ceremony-progress-card {
+  border-radius: var(--radius-md);
+  padding: 15px 15px 14px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(207, 168, 73, 0.16), transparent 60%),
+    linear-gradient(155deg, #171410, #0f0d0b);
+  border: 1px solid var(--gold-border);
+  margin-bottom: 14px;
+}
+
+.ceremony-progress-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.ceremony-progress-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.ceremony-progress-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--gold-antique), var(--gold-champagne));
+  transition: width 0.35s ease;
+}
+
+.ceremony-cat-block {
+  margin-bottom: 22px;
+}
+
+.ceremony-cat-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, rgba(207, 168, 73, 0.18), rgba(207, 168, 73, 0.04));
+  border: 1px solid var(--gold-border);
+  margin-bottom: 10px;
+}
+
+.ceremony-cat-num {
+  font-family: var(--font-engraved);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--gold-main);
+  letter-spacing: 0.16em;
+}
+
+.ceremony-cat-title {
+  font-family: var(--font-serif-kr);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-ivory);
+  margin: 1px 0 0;
+}
+
+.ceremony-sublabel {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  margin: 10px 0 7px 2px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ceremony-sublabel.best {
+  color: var(--gold-champagne);
+}
+
+.ceremony-sublabel.worst {
+  color: #ffb8c6;
+}
+
+.ceremony-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--gold-border-soft);
+}
+
+.ceremony-card-actions .btn {
+  padding: 7px 11px;
+  font-size: 12px;
+  border-radius: 9px;
+}
+
+.ceremony-pick-btn {
+  flex: 1;
+}
+
+.btn-worst-selected {
+  background: linear-gradient(135deg, #a6253b, #691323);
+  border-color: rgba(255, 200, 212, 0.45);
+  color: #fff2f5;
+  box-shadow: 0 4px 16px rgba(156, 36, 56, 0.35);
+}
+
+/* ==================== INSTAGRAM EXPORT PREVIEW ==================== */
+.insta-preview-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.insta-preview-card {
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--gold-border);
+  background: #0a0908;
+  padding: 10px;
+}
+
+.insta-preview-card img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.insta-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 .seg-btn {
   padding: 9px 10px;
   border: none;
