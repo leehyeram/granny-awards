@@ -11,6 +11,7 @@
 
   const ui = {
     tab: 'home', // 'home' | 'submit' | 'archive' | 'manage'
+    hasUserNavigated: false,
     homeCategoryId: 'all',
     archiveSubTab: 'edition', // 'edition' | 'category'
     archiveEditionId: 'ed-7',
@@ -313,8 +314,9 @@
       </section>
     `;
 
-    // ---- 비밀 봉인 상태: 제목·추천인 숨기고 부문별 봉투 현황만 표시 ----
+    // ---- 비밀 봉인 상태: 제목·추천인 숨기고 부문별 봉투 현황 + 내가 제출한 후보(수정 가능) 표시 ----
     if (!revealed) {
+      const myEntries = isMember ? entries.filter((e) => Store.isMySubmission(e.id)) : [];
       const vaultCards = state.categories
         .map((cat) => {
           const catEntries = entries.filter((e) => e.categoryId === cat.id);
@@ -335,6 +337,20 @@
         })
         .join('');
 
+      const mySectionHtml =
+        isMember && myEntries.length > 0
+          ? `
+            <div class="section-header">
+              <div>
+                <p class="section-kicker">ONLY VISIBLE TO YOU</p>
+                <h2 class="section-title">✉️ 내가 제출한 후보 (${myEntries.length}편)</h2>
+              </div>
+              <span style="font-size:11.5px;color:var(--text-muted);">터치해서 수정</span>
+            </div>
+            <div class="card-stack">${myEntries.map((e) => renderEntryCard(e, state)).join('')}</div>
+          `
+          : '';
+
       return `
         ${heroHtml}
         <div class="vault-notice-banner">
@@ -343,12 +359,13 @@
             <strong style="color:var(--gold-champagne);">${isMember ? '비밀 제출 진행 중' : '외부 공개 · 보기 전용 모드'}</strong><br/>
             ${
               isMember
-                ? '후보는 누구나 미리 제출할 수 있지만, 누가 무엇을 올렸는지는 <strong>어워즈 공개 시각</strong>이 될 때까지 비밀로 봉인됩니다. 부문을 눌러 바로 후보를 제출해보세요!'
+                ? '후보는 누구나 미리 제출할 수 있지만, 누가 무엇을 올렸는지는 <strong>어워즈 공개 시각</strong>이 될 때까지 비밀로 봉인됩니다. 내가 제출한 후보는 아래에서 언제든 수정할 수 있어요!'
                 : '지금은 외부 공개용 보기 전용 화면입니다. 제8회 후보는 <strong>어워즈 공개 시각</strong>에 열리며, 멤버라면 우측 상단 <strong>🔒 멤버 입장</strong>으로 후보를 제출할 수 있어요.'
             }
           </div>
         </div>
-        <div class="section-header first">
+        ${mySectionHtml}
+        <div class="section-header ${myEntries.length === 0 ? 'first' : ''}">
           <div>
             <p class="section-kicker">SEALED NOMINATION VAULT</p>
             <h2 class="section-title">부문별 봉인 현황 (${state.categories.length}개)</h2>
@@ -537,6 +554,23 @@
           ${revealed ? '✨ 제' + activeEd.number + '회 후보 게시하기' : '🔒 비밀 봉투에 후보 제출하기'}
         </button>
       </form>
+
+      ${(() => {
+        const mySubs = state.entries.filter(
+          (e) => e.editionId === activeEd.id && Store.isMySubmission(e.id)
+        );
+        if (mySubs.length === 0) return '';
+        return `
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">MY SUBMISSIONS</p>
+              <h2 class="section-title">✉️ 내가 제출한 후보 (${mySubs.length}편)</h2>
+            </div>
+            <span style="font-size:11.5px;color:var(--text-muted);">터치해서 수정</span>
+          </div>
+          <div class="card-stack">${mySubs.map((e) => renderEntryCard(e, state)).join('')}</div>
+        `;
+      })()}
     `;
   }
 
@@ -1041,6 +1075,7 @@
       const cat = state.categories.find((c) => c.id === entry.categoryId);
       const ed = state.editions.find((e) => e.id === entry.editionId);
       const locked = Store.isEditionLocked(ed);
+      const revealed = Store.isEditionRevealed(ed);
       const isMember = Store.isMember();
       const linkBadge = H.detectLinkBadge(entry.linkUrl);
       const safeLink = H.sanitizeUrl(entry.linkUrl);
@@ -1057,6 +1092,31 @@
             <button class="icon-close-btn" data-action="close-modal">✕</button>
           </div>
           <form id="edit-entry-form" data-entry-id="${H.escapeHtml(entry.id)}" style="display:flex;flex-direction:column;gap:12px;">
+            ${
+              !locked
+                ? `
+              <div class="field">
+                <label>부문</label>
+                <select class="select" name="categoryId">
+                  ${state.categories
+                    .map(
+                      (c) =>
+                        `<option value="${H.escapeHtml(c.id)}" ${c.id === entry.categoryId ? 'selected' : ''}>${H.escapeHtml(c.icon)} ${H.escapeHtml(c.name)}</option>`
+                    )
+                    .join('')}
+                </select>
+              </div>
+              <div class="field">
+                <label>후보 구분</label>
+                <select class="select" name="awardType">
+                  <option value="best" ${entry.awardType === 'best' ? 'selected' : ''}>🏆 BEST 후보</option>
+                  <option value="worst" ${entry.awardType === 'worst' ? 'selected' : ''}>💀 WORST 후보</option>
+                  <option value="pick" ${entry.awardType === 'pick' ? 'selected' : ''}>✦ 단일 부문 (PICK)</option>
+                </select>
+              </div>
+            `
+                : ''
+            }
             <div class="field">
               <label>작품 / 항목 제목 *</label>
               <input class="input" name="title" value="${H.escapeHtml(entry.title)}" required />
@@ -1066,11 +1126,11 @@
               <input class="input" name="subtitle" value="${H.escapeHtml(entry.subtitle || '')}" placeholder="예: Netflix · 감독/아티스트명" />
             </div>
             <div class="field">
-              <label>보충설명 / 코멘트 <span class="field-hint">수상 이유, 당시 추억 등</span></label>
+              <label>보충설명 / 코멘트 <span class="field-hint">수상 이유, 추천 한마디 등</span></label>
               <textarea class="textarea" name="comment" placeholder="보충설명이나 한줄평을 적어주세요">${H.escapeHtml(entry.comment || '')}</textarea>
             </div>
             <div class="field">
-              <label>관련 링크 URL <span class="field-hint">선택</span></label>
+              <label>관련 링크 URL <span class="field-hint">유튜브 링크 입력 시 썸네일 자동 반영</span></label>
               <input class="input" name="linkUrl" type="url" value="${H.escapeHtml(entry.linkUrl || '')}" placeholder="https://..." />
             </div>
             <div class="field">
@@ -1123,10 +1183,16 @@
         `
             : `
           <div style="display:flex;flex-direction:column;gap:8px;">
-            <button class="btn ${entry.isWinner ? 'btn-ghost' : 'btn-gold'} btn-block btn-sm" data-action="toggle-winner" data-entry-id="${H.escapeHtml(entry.id)}">
-              ${entry.isWinner ? '🏆 수상작 선정 해제' : '🏆 올해 이 부문 수상작으로 선정'}
-            </button>
-            <button class="btn btn-ghost btn-block btn-sm" data-action="start-edit-entry" data-entry-id="${H.escapeHtml(entry.id)}">✏️ 제목 · 보충설명 수정</button>
+            ${
+              revealed
+                ? `
+              <button class="btn ${entry.isWinner ? 'btn-ghost' : 'btn-gold'} btn-block btn-sm" data-action="toggle-winner" data-entry-id="${H.escapeHtml(entry.id)}">
+                ${entry.isWinner ? '🏆 수상작 선정 해제' : '🏆 올해 이 부문 수상작으로 선정'}
+              </button>
+            `
+                : ''
+            }
+            <button class="btn ${revealed ? 'btn-ghost' : 'btn-gold'} btn-block btn-sm" data-action="start-edit-entry" data-entry-id="${H.escapeHtml(entry.id)}">✏️ 후보 내용 수정하기</button>
             <button class="btn btn-danger btn-block btn-sm" data-action="delete-entry" data-entry-id="${H.escapeHtml(entry.id)}">🗑️ 후보 삭제</button>
           </div>
         `
@@ -1235,8 +1301,16 @@
     if (!state) return;
     ensureSelections(state);
 
+    // 시상식 기간이 아닐 때(현재 회차가 마감 상태)는 첫 화면을 아카이브 탭으로 기본 표시
+    if (!ui.hasUserNavigated) {
+      const activeEd = getActiveEdition(state);
+      const isOffSeason = !activeEd || Store.isEditionLocked(activeEd);
+      ui.tab = isOffSeason ? 'archive' : 'home';
+    }
+
     if (!Store.isMember() && (ui.tab === 'submit' || ui.tab === 'manage')) {
-      ui.tab = 'home';
+      const activeEd = getActiveEdition(state);
+      ui.tab = !activeEd || Store.isEditionLocked(activeEd) ? 'archive' : 'home';
     }
 
     document.getElementById('topbar').innerHTML = renderTopbar(state, syncStatus);
@@ -1286,6 +1360,7 @@
             render();
             return;
           }
+          ui.hasUserNavigated = true;
           ui.tab = trigger.dataset.tab;
           window.scrollTo({ top: 0, behavior: 'instant' });
           render();
@@ -1320,6 +1395,7 @@
           break;
 
         case 'submit-for-category':
+          ui.hasUserNavigated = true;
           ui.tab = 'submit';
           if (trigger.dataset.catId && trigger.dataset.catId !== 'all') {
             ui.submitCategoryId = trigger.dataset.catId;
@@ -1728,13 +1804,25 @@
         if (!existing) return;
         const title = (fd.get('title') || '').toString().trim();
         if (!title) return;
+        const nextLink = (fd.get('linkUrl') || '').toString().trim();
+        let nextImage = (fd.get('imageUrl') || '').toString().trim();
+        const nextYtId = H.extractYouTubeId(nextLink);
+        const linkChanged = nextLink !== (existing.linkUrl || '');
+        const imageUnchanged = nextImage === (existing.imageUrl || '');
+        if (nextYtId && (!nextImage || (linkChanged && imageUnchanged))) {
+          nextImage = `https://i.ytimg.com/vi/${nextYtId}/hqdefault.jpg`;
+        }
+        const nextCategoryId = fd.get('categoryId') ? fd.get('categoryId').toString() : existing.categoryId;
+        const nextAwardType = fd.get('awardType') ? fd.get('awardType').toString() : existing.awardType;
         await Store.saveEntry({
           ...existing,
+          categoryId: nextCategoryId,
+          awardType: nextAwardType,
           title,
           subtitle: (fd.get('subtitle') || '').toString().trim(),
           comment: (fd.get('comment') || '').toString().trim(),
-          linkUrl: (fd.get('linkUrl') || '').toString().trim(),
-          imageUrl: (fd.get('imageUrl') || '').toString().trim(),
+          linkUrl: nextLink,
+          imageUrl: nextImage,
         });
         ui.modal = { type: 'entry', payload: { entryId, editing: false } };
         H.showToast('✨ 기록을 수정했습니다!');
