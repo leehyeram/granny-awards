@@ -364,14 +364,14 @@
             }
           </div>
         </div>
-        ${mySectionHtml}
-        <div class="section-header ${myEntries.length === 0 ? 'first' : ''}">
+        <div class="section-header first">
           <div>
             <p class="section-kicker">SEALED NOMINATION VAULT</p>
             <h2 class="section-title">부문별 봉인 현황 (${state.categories.length}개)</h2>
           </div>
         </div>
         <div class="vault-grid">${vaultCards}</div>
+        ${mySectionHtml}
       `;
     }
 
